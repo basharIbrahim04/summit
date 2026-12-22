@@ -1,16 +1,16 @@
-import * as L from './logic.js?v=3';
-import { paint } from './scene.js?v=3';
+import * as L from './logic.js?v=4';
+import { paint } from './scene.js?v=4';
 
 const KEY = 'summit';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const uid = L.uid;
 const CATS = L.CATS;
 const CURRENCIES = ['ILS', 'USD', 'EUR', 'GBP', 'JOD', 'AED', 'SAR', 'EGP', 'TRY', 'CAD', 'AUD', 'INR'];
 const REPEAT = { none: 'Once', daily: 'Every day', weekdays: 'Weekdays', weekly: 'Weekly' };
 
 // ---------- storage ----------
-const fresh = () => ({ v: 1, created: Date.now(), backup: 0, days: {}, tasks: [], tx: [], budgets: {}, bills: [], goals: [], timer: null,
+const fresh = () => ({ v: 1, created: Date.now(), backup: 0, days: {}, tasks: [], tx: [], budgets: {}, bills: [], goals: [], timer: null, quick: '',
   settings: { currency: 'ILS', picked: false, bedtime: '23:30', times: Object.fromEntries(L.CHECKINS.map(c => [c.id, c.time])) } });
 
 // Rebuilds state from a saved or imported file, dropping anything malformed.
@@ -26,6 +26,7 @@ function clean(raw) {
   s.goals = arr(raw.goals).filter(g => g.id && amt(g.target) && amt(g.saved));
   for (const c of CATS) if (amt(raw.budgets?.[c])) s.budgets[c] = raw.budgets[c];
   if (['work', 'study'].includes(raw.timer?.kind) && Number.isFinite(raw.timer.start) && date(raw.timer.date)) s.timer = raw.timer;
+  if (typeof raw.quick === 'string') s.quick = raw.quick;
   // Dollars used to be the starting currency, so an old unpicked USD becomes shekels.
   s.settings.picked = !!raw.settings?.picked;
   if (CURRENCIES.includes(raw.settings?.currency) && (s.settings.picked || raw.settings.currency !== 'USD')) s.settings.currency = raw.settings.currency;
@@ -131,7 +132,7 @@ function todayTab() {
       <section class="card"><h2>Spent</h2><p class="big num">${money(spent)}</p>${btn('Add', 'tx', 'aria-label="Add spending"')}</section></div>
     ${card('Check-ins', `<ul class="list">${L.CHECKINS.map(c => {
       const s = summary(c, d), time = S.settings.times[c.id], due = isToday && !s && L.isDue(time, now);
-      return `<li><button class="row" data-act="checkin" data-id="${c.id}"><span class="bulb ${s ? 'on' : ''}"></span><span class="grow"><b>${c.name}</b><span class="sub">${s ? esc(clip(s)) : due ? '<span class="due">Ready to log</span>' : 'Not logged'}</span></span><span class="sub num">${fmtTime(time)}</span></button></li>`;
+      return `<li><button class="row" data-act="checkin" data-id="${c.id}"><span class="bulb ${s ? 'on' : ''}"></span><span class="grow"><b>${c.name}</b><span class="sub">${s ? esc(clip(s)) : due ? '<span class="due">Ready to log</span>' : 'Not logged'}${!s && c.id === 'afternoon' && d.snacks ? esc(clip(` · Snacks: ${d.snacks}`)) : ''}</span></span><span class="sub num">${fmtTime(time)}</span></button></li>`;
     }).join('')}</ul>`)}`;
 }
 
@@ -240,9 +241,9 @@ function checkin(id) {
   const c = L.CHECKINS.find(x => x.id === id), d = view, v = day(d)[id] ?? {}, cur = day(d);
   const body = c.meal ? chips('How was it?', 'size', ['Light', 'Balanced', 'Heavy', 'Skipped'], v.size) + area('What did you eat?', 'text', v.text, 'Eggs, toast and tea')
     : id === 'morning' ? `<div class="pair">${field('Fell asleep', 'bed', v.bed ?? S.settings.bedtime, 'type="time" required')}${field('Woke up', 'wake', v.wake ?? '07:00', 'type="time" required')}</div>` + chips('Energy, low to high', 'energy', five, v.energy) + chips('Mood, low to high', 'mood', five, v.mood)
-    : id === 'afternoon' ? chips('Energy, low to high', 'energy', five, v.energy) + area('Snacks', 'text', v.text, 'Anything between meals') + area('What needs your attention next?', 'note', v.note)
+    : id === 'afternoon' ? chips('Energy, low to high', 'energy', five, v.energy) + area('Snacks', 'text', v.text ?? cur.snacks, 'Anything between meals') + area('What needs your attention next?', 'note', v.note)
     : chips('Rate the day, low to high', 'rating', five, v.rating) + hm('Time worked', 'work', Number(cur.work) || 0) + hm('Time studied', 'study', Number(cur.study) || 0)
-      + field('Training', 'training', v.training || cur.training, 'maxlength="200" placeholder="Leave empty for a rest day"') + chips('Training effort, easy to hard', 'effort', five, v.effort, false)
+      + field('Training', 'training', v.training || cur.training, 'maxlength="200" placeholder="Leave empty for a rest day"') + chips('Training effort, easy to hard', 'effort', five, v.effort || cur.effort, false)
       + area('One win', 'win', v.win) + area('One thing to do better', 'fix', v.fix)
       + `<hr class="rule">` + cash('Spending you forgot to log', 'amt', '', false) + field('What was it for?', 'note', '', 'maxlength="100"')
       + `<fieldset><legend>Top tasks for ${d === today() ? 'tomorrow' : fmtDate(L.addDays(d, 1), { weekday: 'long' })}</legend>${[1, 2, 3].map(n => `<input class="field" name="t${n}" aria-label="Task ${n}" placeholder="Task ${n}" maxlength="200" autocomplete="off">`).join('')}</fieldset>`;
@@ -256,57 +257,94 @@ function checkin(id) {
       for (const n of [1, 2, 3]) if (f['t' + n]) S.tasks.push({ id: uid(), text: f['t' + n], date: L.addDays(d, 1), time: '', repeat: 'none', top: true, done: [] });
       e.training = f.training;
       e.night = { rating: f.rating, training: f.training, effort: f.effort ?? '', win: f.win, fix: f.fix };
-    } else e[id] = f;
+    } else { e[id] = f; if (id === 'afternoon') delete e.snacks; }
     save();
     if (id !== 'night' || !S.timer) toast(L.doneCount(e) === 6 ? 'All six done. You reached the top.' : `${c.name} logged`);
   }, { del: day(d)[id] && 'Clear' });
 }
-const GUIDE = () => `I track my day in an app called Summit. Turn what I tell you into lines it can read. Reply with only a code block, one entry per line, using these formats:
+const GUIDE = () => {
+  const names = a => a.length ? a.slice(0, 40).join(' | ') : 'none yet';
+  return `You are my logger for an app called Summit, which tracks my day, tasks and money. I'll message you many times during the day, a little at a time. Turn each message into lines the app can read.
+
+How to reply, every time:
+- Reply with only a code block, so I can copy it straight into the app.
+- Include only what is new in my latest message. Never repeat lines from earlier replies, because the app would add them twice.
+- Make the first line the date of the entries, like ${today()}. My day ends at 4am, so later than midnight still counts as the day before.
+- Then one entry per line, in the formats below. One message can hold several entries.
+- Don't guess amounts, times or ratings I didn't give. Write the lines you can, then ask one short question about the rest under the code block.
+- If I correct something you already gave me, use a "total" line for work, study or water, or send the whole meal or sleep line again. For anything else, tell me to edit it in the app.
+
+My day
+sleep 23:30-07:15 energy 4 mood 3   (energy and mood are 1 to 5, optional)
+breakfast balanced: eggs and toast   (or lunch, dinner; light, balanced, heavy or skipped)
+snack: apple and nuts
+water 2   (glasses, added to the day)
+work 2h30m   (added to the day)
+study 45m   (added to the day)
+training: legs, 45 minutes effort 4   (effort is 1 to 5, optional)
+afternoon energy 3 next: finish the report   (afternoon check-in; energy 1 to 5 is required)
+night 4 win: finished the report better: sleep earlier   (end of day; rating 1 to 5 is required)
+work total 3h   (replaces the day's total; also study total, water total)
+
+Tasks
+task: Buy milk   (something I still need to do)
+task: ${L.addDays(today(), 1)} 14:00 Call the bank !   (date and time are optional, ! means top priority)
+task: every day 08:00 Stretch   (or every weekday, every monday)
+done: Buy milk   (only for a task on my list, using its name)
+
+Money, in ${S.settings.currency}
 spent 35 Food lunch   (category is one of: ${CATS.join(', ')})
 income 1200 tutoring
-work 2h30m
-study 45m
-sleep 23:30-07:15 energy 4 mood 3   (energy and mood are 1 to 5, leave out if I didn't say)
-breakfast balanced: eggs and toast   (or lunch, dinner; light, balanced, heavy or skipped)
-water 2
-training: legs, 45 minutes
-task 2026-12-31 14:00 Call the bank !   (time is optional, ! means top priority)
-For another day, put the date first, like: ${L.addDays(today(), -1)} spent 20 Transport bus
-Today is ${today()}. Amounts are in ${S.settings.currency}. Don't guess anything I didn't say; ask me instead.
+bill Rent 2500 day 1   (a monthly bill and the day it's due)
+paid bill Rent   (marks it paid this month; add an amount if it was different)
+budget Food 800   (monthly limit for a category)
+goal Laptop 4000 saved 500   (a savings goal; the saved part is optional)
+save 200 Laptop   (adds money to a goal)
 
-Here is what I did:
+What's in my app now
+Open tasks: ${names(S.tasks.filter(t => t.repeat === 'none' ? !t.done.length : !L.isDone(t, today())).map(t => t.text))}
+Bills: ${names(S.bills.map(b => b.name))}
+Savings goals: ${names(S.goals.map(g => g.name))}
+
+Today is ${today()}. If I message you on a later day, use that day's date, or ask me if you can't tell. For now, just reply "Ready".
 `;
+};
 function describe(e) {
-  if (e.kind === 'spent') return [`${money(e.amt)} spent`, [e.cat, e.note].filter(Boolean).join(': ')];
-  if (e.kind === 'income') return [`${money(e.amt)} income`, e.note];
-  if (e.kind === 'work' || e.kind === 'study') return [`${dur(e.mins)} ${e.kind === 'work' ? 'worked' : 'studied'}`, 'Added to the day\'s total'];
-  if (e.kind === 'sleep') return [`${dur(L.sleepMins(e.bed, e.wake))} sleep`, `${fmtTime(e.bed)} to ${fmtTime(e.wake)}${day(e.date).morning ? ', replaces what you logged' : ''}`];
-  if (e.kind === 'meal') return [L.CHECKINS.find(c => c.id === e.meal).name, [e.size, e.text].filter(Boolean).join(': ') + (day(e.date)[e.meal] ? ' (replaces what you logged)' : '')];
-  if (e.kind === 'water') return [`${e.n} ${e.n === 1 ? 'glass' : 'glasses'} of water`, ''];
-  if (e.kind === 'training') return ['Training', e.text];
-  return [`Task: ${e.text}`, [e.top && 'Top priority', e.time && fmtTime(e.time)].filter(Boolean).join(', ')];
-}
-function apply(e) {
-  if (e.kind === 'task') return S.tasks.push({ id: uid(), text: e.text, date: e.date, time: e.time, repeat: 'none', top: e.top, done: [] });
-  if (e.kind === 'spent' || e.kind === 'income') return S.tx.push({ id: uid(), date: e.date, type: e.kind === 'spent' ? 'out' : 'in', amt: e.amt, cat: e.cat ?? '', note: e.note });
-  const d = edit(e.date);
-  if (e.kind === 'work' || e.kind === 'study') d[e.kind] = Math.min(1440, (Number(d[e.kind]) || 0) + e.mins);
-  if (e.kind === 'sleep') d.morning = { bed: e.bed, wake: e.wake, energy: e.energy || d.morning?.energy || '', mood: e.mood || d.morning?.mood || '' };
-  if (e.kind === 'meal') d[e.meal] = { size: e.size, text: e.text };
-  if (e.kind === 'water') d.water = (Number(d.water) || 0) + e.n;
-  if (e.kind === 'training') { d.training = e.text; if (d.night) d.night.training = e.text; }
+  const plus = e.total ? 'Replaces the day\'s total' : 'Added to the day\'s total', old = e.old ? 'replaces what you logged' : '', list = (...a) => a.filter(Boolean).join(', ');
+  switch (e.kind) {
+    case 'spent': return [`${money(e.amt)} spent`, e.bill ? `Marks ${e.bill} as paid` : [e.cat, e.note].filter(Boolean).join(': ')];
+    case 'income': return [`${money(e.amt)} income`, e.note];
+    case 'paybill': return [`${e.name} paid`, money(e.amt)];
+    case 'bill': return [`Bill: ${e.name}`, list(`${money(e.amt)} on day ${e.day} of each month`, e.old && 'updates your existing bill')];
+    case 'goal': return [`Savings goal: ${e.name}`, list(`${money(e.saved)} of ${money(e.target)}`, e.old && 'updates your existing goal')];
+    case 'save': return [`${money(e.amt)} saved for ${e.name}`, `${money(e.saved)} in total`];
+    case 'budget': return [`${e.cat} budget`, e.amt > 0 ? list(`${money(e.amt)} a month`, e.old && 'replaces the old limit') : 'Removed'];
+    case 'done': return [`Done: ${e.name}`, ''];
+    case 'work': case 'study': return [`${dur(e.mins)} ${e.kind === 'work' ? 'worked' : 'studied'}`, plus];
+    case 'water': return [`${e.n} ${e.n === 1 ? 'glass' : 'glasses'} of water`, plus];
+    case 'sleep': return [`${dur(L.sleepMins(e.bed, e.wake))} sleep`, list(`${fmtTime(e.bed)} to ${fmtTime(e.wake)}`, old)];
+    case 'meal': return [L.CHECKINS.find(c => c.id === e.meal).name, [e.size, e.text].filter(Boolean).join(': ') + (old && ` (${old})`)];
+    case 'snack': return ['Snack', e.text];
+    case 'training': return ['Training', list(e.text, e.effort && `effort ${e.effort}/5`)];
+    case 'afternoon': return ['Afternoon check-in', list(e.energy && `energy ${e.energy}/5`, e.text, e.note)];
+    case 'night': return ['Night wrap-up', list(e.rating && `rated ${e.rating}/5`, e.effort && `effort ${e.effort}/5`, e.win, e.fix)];
+    default: return [`Task: ${e.text}`, list(e.top && 'Top priority', e.repeat !== 'none' && REPEAT[e.repeat], e.time && fmtTime(e.time))];
+  }
 }
 function quick(text = '') {
   sheet('Quick add', `<label class="f"><span>Type, dictate or paste what you did</span><textarea class="field" name="text" rows="6" maxlength="8000" required placeholder="Spent 35 on lunch, studied 2h, slept 12 to 7">${esc(text)}</textarea></label>
-    <p class="sub">Also works: worked 90 min · income 1200 · water 3 · dinner heavy: pasta · trained legs · task tomorrow 14:00 call the bank · yesterday spent 20 on bus</p>
+    <p class="sub"><b>Day:</b> worked 90 min · water 3 · dinner heavy: pasta · snack apple · trained legs · night 4<br><b>Tasks:</b> task call the bank tomorrow at 14:00 · task every day stretch · done call the bank<br><b>Money:</b> income 1200 · bill rent 2500 on the 1st · paid rent · budget food 800 · goal laptop 4000 · saved 200 for laptop</p>
     <hr class="rule"><button type="button" class="btn" data-act="guide">Copy instructions for Claude</button>
-    <p class="sub">Paste them into a Claude chat, say what you did in your own words, then paste the reply here.</p>`, f => {
-    const { entries, unknown } = L.readQuick(f.text, today());
+    <p class="sub">Paste them into a Claude chat once a day. Then tell it what you did whenever you like, and paste each reply here. They include the names of your open tasks, bills and goals.</p>`, f => {
+    // Try everything on a copy first, so the review shows exactly what will change.
+    const { entries: read, unknown } = L.readQuick(f.text, today()), next = structuredClone(S), entries = [];
+    for (const e of read) { const why = L.apply(next, e, today()); why ? unknown.push(why) : entries.push(e); }
+    if (!entries.length && read.length) { toast(unknown.at(-1)); return false; }
     if (!entries.length) { toast("Couldn't read that. Try: spent 35 on lunch"); return false; }
-    const bad = unknown.length ? `<div><p class="due">Not understood, so not added:</p><ul class="list">${unknown.map(u => `<li style="padding:8px 0">${esc(clip(u))}</li>`).join('')}</ul></div>` : '';
-    sheet('Check before adding', `<ul class="list">${entries.map(e => { const [a, b] = describe(e); return `<li class="row"><span class="grow"><b>${esc(a)}</b>${b ? `<span class="sub">${esc(clip(b, 120))}</span>` : ''}</span>${e.date !== today() ? pill(fmtDate(e.date, { month: 'short', day: 'numeric' })) : ''}</li>`; }).join('')}</ul>${bad}`, (_, act) => {
+    const bad = unknown.length ? `<div><p class="due">Not added:</p><ul class="list">${unknown.map(u => `<li style="padding:8px 0">${esc(clip(u, 200))}</li>`).join('')}</ul></div>` : '';
+    sheet('Check before adding', `${f.text === S.quick ? '<p class="due">This is the same text you added last time. Adding it again will count it twice.</p>' : ''}<ul class="list">${entries.map(e => { const [a, b] = describe(e); return `<li class="row"><span class="grow"><b>${esc(a)}</b>${b ? `<span class="sub">${esc(clip(b, 120))}</span>` : ''}</span>${e.date !== today() ? pill(fmtDate(e.date, { month: 'short', day: 'numeric' })) : ''}</li>`; }).join('')}</ul>${bad}`, (_, act) => {
       if (act === 'back') { quick(f.text); return false; }
-      entries.forEach(apply); save(); toast(`${entries.length} added`);
+      next.quick = f.text; S = next; save(); toast(`${entries.length} added`);
     }, { ok: `Add ${entries.length === 1 ? 'entry' : `all ${entries.length}`}`, del: 'Back' });
     dlg.querySelector('[value=delete]').value = 'back';
     return false;

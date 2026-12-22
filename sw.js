@@ -1,6 +1,6 @@
 // Network first so updates arrive; the saved copy is used offline.
-// Releasing: raise ?v= in index.html and app.js together, so a phone never mixes old and new files.
-const CACHE = 'summit-v3', FILES = ['./', 'style.css', 'app.js', 'logic.js', 'scene.js', 'manrope.woff2', 'land-winter.webp', 'land-spring.webp', 'land-summer.webp', 'land-autumn.webp', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+// Releasing: raise CACHE here and ?v= in index.html and app.js together, so a phone never mixes old and new files.
+const CACHE = 'summit-v4', FILES = ['./', 'style.css', 'app.js', 'logic.js', 'scene.js', 'manrope.woff2', 'land-winter.webp', 'land-spring.webp', 'land-summer.webp', 'land-autumn.webp', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 const plain = url => url.split('?')[0]; // one saved copy per file, whatever its ?v=
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
