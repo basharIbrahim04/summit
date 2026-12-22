@@ -1,8 +1,9 @@
+@font-face{font-family:Shekel;src:local("Arial"),local("ArialMT"),local("Helvetica");unicode-range:U+20AA}
 @font-face{font-family:Manrope;src:url(manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{
   --snow:#fafbfc; --mist:#d3dbe7; --glass:rgba(30,42,63,.62); --edge:rgba(255,255,255,.17);
   --well:rgba(255,255,255,.09); --blue:#3f62ee; --lit:#86a0ff; --cream:#f1f1ee; --gold:#ffd27a; --pine:#7ddc8a;
-  color-scheme:dark; font:500 16px/1.4 Manrope,system-ui,"Segoe UI",sans-serif;
+  color-scheme:dark; font:500 16px/1.4 Shekel,Manrope,system-ui,"Segoe UI",sans-serif;
 }
 *{box-sizing:border-box;margin:0}
 html{background:#1c2a40;-webkit-text-size-adjust:100%}
@@ -128,7 +129,7 @@ dialog .top h2{font-size:1.5rem;font-weight:500;letter-spacing:-.03em;text-trans
 .rule{border:0;border-top:1px solid var(--edge)}
 .timeline{display:grid;grid-template-columns:1fr 146px;gap:8px 12px;align-items:center}
 
-#toast{position:fixed;z-index:9;left:50%;translate:-50% 0;bottom:calc(env(safe-area-inset-bottom) + 96px);background:var(--snow);color:#1c2a40;font-weight:600;padding:10px 16px;border-radius:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 40px)}
+#toast{display:block;position:fixed;z-index:9;inset:auto auto auto 50%;margin:0;border:0;width:max-content;translate:-50% 0;bottom:calc(env(safe-area-inset-bottom) + 96px);background:var(--snow);color:#1c2a40;font-weight:600;padding:10px 16px;border-radius:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:calc(100% - 40px)}
 #toast.on{opacity:1}
 
 .chart{display:flex;align-items:flex-end;gap:2px;height:104px;border-bottom:1px solid rgba(226,240,255,.35);touch-action:pan-y;margin-top:8px}

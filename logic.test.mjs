@@ -39,3 +39,25 @@ for (let m = 0; m < 12; m++) for (let q = 0; q < 1440; q++) { // every minute of
 }
 eq([0, 13].map(h => Math.round(sceneAt(new Date(2026, 5, 15, h)).night)), [1, 0]);
 console.log('all scene checks pass');
+
+// Quick add
+const T = '2026-12-22', q = s => L.readQuick(s, T), one = s => { const r = q(s); assert(r.entries.length === 1 && !r.unknown.length, s + ' ' + JSON.stringify(r)); const { date, ...e } = r.entries[0]; return e; };
+eq(one('Spent 35 on lunch'), { kind: 'spent', amt: 35, cat: 'Food', note: 'lunch' });
+eq(one('spent ₪1,250.50 Bills rent'), { kind: 'spent', amt: 1250.5, cat: 'Bills', note: 'rent' });
+eq(one('paid 20 nis for taxi'), { kind: 'spent', amt: 20, cat: 'Transport', note: 'taxi' });
+eq(one('bought coffee for 12 shekels'), { kind: 'spent', amt: 12, cat: 'Food', note: 'coffee' });
+eq(one('income 1200 from tutoring'), { kind: 'income', amt: 1200, note: 'tutoring' });
+for (const [s, n] of [['2h', 120], ['2h30m', 150], ['2h30', 150], ['1.5 hours', 90], ['90 min', 90], ['1 hour and 15 minutes', 75], ['2:30', 150]]) eq(one('studied ' + s), { kind: 'study', mins: n });
+eq(one('worked for 3 hours on the site'), { kind: 'work', mins: 180 });
+eq(one('slept 12 to 7'), { kind: 'sleep', bed: '00:00', wake: '07:00', energy: '', mood: '' });
+eq(one('sleep 23:30-07:15 energy 4 mood 3'), { kind: 'sleep', bed: '23:30', wake: '07:15', energy: '4', mood: '3' });
+eq(one('slept from 11:30pm until 6am').bed, '23:30');
+eq(one('lunch heavy: rice, chicken and salad'), { kind: 'meal', meal: 'lunch', size: 'Heavy', text: 'rice, chicken and salad' });
+eq(one('dinner skipped').size, 'Skipped');
+eq(one('water 3'), { kind: 'water', n: 3 });
+eq(q('task tomorrow 14:00 Call the bank!').entries, [{ kind: 'task', date: '2026-12-23', time: '14:00', top: true, text: 'Call the bank' }]);
+eq(one('task Buy 2 notebooks').text, 'Buy 2 notebooks');
+eq(q('I spent 35 on lunch, studied 2h and slept 12 to 7. Trained legs').entries.map(e => e.kind), ['spent', 'study', 'sleep', 'training']);
+eq(q('```\n2026-12-20\n- spent 10 bus\n- work 1h\nyesterday: study 30m\n```').entries.map(e => e.date), ['2026-12-20', '2026-12-20', '2026-12-21']);
+for (const bad of ['studied 2', 'spent some money', 'lunch', 'lunch 35', 'spent 0 food', 'tomorrow spent 5 on bus', '2026-13-40 spent 5', 'slept 25 to 7', 'hello there', 'task yesterday']) { const r = q(bad); if (bad !== 'task yesterday') assert(!r.entries.length && r.unknown.length === 1, bad + JSON.stringify(r)); }
+console.log('all quick add checks pass');

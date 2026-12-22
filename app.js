@@ -5,13 +5,13 @@ const KEY = 'summit';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const CATS = ['Food', 'Transport', 'Study', 'Bills', 'Health', 'Shopping', 'Gifts', 'Fun', 'Other'];
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'ILS', 'JOD', 'AED', 'SAR', 'EGP', 'TRY', 'CAD', 'AUD', 'INR'];
+const CATS = L.CATS;
+const CURRENCIES = ['ILS', 'USD', 'EUR', 'GBP', 'JOD', 'AED', 'SAR', 'EGP', 'TRY', 'CAD', 'AUD', 'INR'];
 const REPEAT = { none: 'Once', daily: 'Every day', weekdays: 'Weekdays', weekly: 'Weekly' };
 
 // ---------- storage ----------
 const fresh = () => ({ v: 1, created: Date.now(), backup: 0, days: {}, tasks: [], tx: [], budgets: {}, bills: [], goals: [], timer: null,
-  settings: { currency: 'USD', bedtime: '23:30', times: Object.fromEntries(L.CHECKINS.map(c => [c.id, c.time])) } });
+  settings: { currency: 'ILS', picked: false, bedtime: '23:30', times: Object.fromEntries(L.CHECKINS.map(c => [c.id, c.time])) } });
 
 // Rebuilds state from a saved or imported file, dropping anything malformed.
 function clean(raw) {
@@ -26,7 +26,9 @@ function clean(raw) {
   s.goals = arr(raw.goals).filter(g => g.id && amt(g.target) && amt(g.saved));
   for (const c of CATS) if (amt(raw.budgets?.[c])) s.budgets[c] = raw.budgets[c];
   if (['work', 'study'].includes(raw.timer?.kind) && Number.isFinite(raw.timer.start) && date(raw.timer.date)) s.timer = raw.timer;
-  if (CURRENCIES.includes(raw.settings?.currency)) s.settings.currency = raw.settings.currency;
+  // Dollars used to be the starting currency, so an old unpicked USD becomes shekels.
+  s.settings.picked = !!raw.settings?.picked;
+  if (CURRENCIES.includes(raw.settings?.currency) && (s.settings.picked || raw.settings.currency !== 'USD')) s.settings.currency = raw.settings.currency;
   if (time(raw.settings?.bedtime)) s.settings.bedtime = raw.settings.bedtime;
   for (const c of L.CHECKINS) if (time(raw.settings?.times?.[c.id])) s.settings.times[c.id] = raw.settings.times[c.id];
   return s;
@@ -74,7 +76,7 @@ const card = (title, body, action = '') => `<section class="card"><div class="he
 function summary(c, d) {
   const v = d[c.id]; if (!v) return '';
   if (c.meal) return [v.size, v.text].filter(Boolean).join(': ');
-  if (c.id === 'morning') return `${dur(L.sleepMins(v.bed, v.wake))} sleep, energy ${v.energy}/5`;
+  if (c.id === 'morning') return `${dur(L.sleepMins(v.bed, v.wake))} sleep${v.energy ? `, energy ${v.energy}/5` : ''}`;
   if (c.id === 'afternoon') return `Energy ${v.energy}/5${v.note ? `: ${v.note}` : ''}`;
   return `Day rated ${v.rating}/5${v.win ? `: ${v.win}` : ''}`;
 }
@@ -121,7 +123,7 @@ function todayTab() {
   return `${head(`${isToday ? 'Today' : 'Looking back'} · ${fmtDate(view, { weekday: 'short', month: 'short', day: 'numeric' })}`, strong, `${n} of 6 logged.`,
       [left ? `${left} to do` : 'No open tasks', `${dur((Number(d.work) || 0) + (Number(d.study) || 0))} focused`, `${money(spent)} spent`],
       `<div style="display:flex">${icon('prev', 'day', 'Previous day', 'data-n="-1"')}${icon('next', 'day', 'Next day', `data-n="1" ${isToday ? 'disabled' : ''}`)}${icon('gear', 'settings', 'Settings')}</div>`)}
-    ${notices()}${hero(d)}
+    ${isToday ? btn('Quick add', 'quick', '', 'wide') : ''}${notices()}${hero(d)}
     ${card('Tasks', `<ul class="list">${tasks.map(t => taskRow(t, view)).join('')}</ul>${tasks.length ? '' : '<p class="empty">Nothing planned. Add the first thing to get done.</p>'}
       <form class="add" data-form="quicktask"><input class="field" name="text" aria-label="New task" placeholder="Add a task" maxlength="200" required autocomplete="off" enterkeyhint="done"><button class="btn">Add</button></form>`)}
     <div class="two">${focusCard('work', 'Worked', d)}${focusCard('study', 'Studied', d)}
@@ -180,7 +182,7 @@ function progressTab() {
     ['spent', 'Spent', spend, money, 'total'],
   ].map(([id, name, get, fmt, kind]) => ({ id, name, fmt, kind, v: dates.map(get) }));
   const short = d => fmtDate(d, { month: 'short', day: 'numeric' });
-  const kept = dates.filter(d => L.doneCount(day(d)) >= L.STREAK_MIN).length, trained = dates.filter(d => day(d).night?.training).length;
+  const kept = dates.filter(d => L.doneCount(day(d)) >= L.STREAK_MIN).length, trained = dates.filter(d => day(d).training || day(d).night?.training).length;
   const charts = series.map(s => {
     const known = s.v.filter(v => v !== null), total = L.sum(known), max = Math.max(...known, 0);
     const head = !known.length ? 'No data yet' : s.kind === 'avg' ? `${s.fmt(total / known.length)} average` : `${s.fmt(total)} total`;
@@ -209,7 +211,7 @@ function render() {
   if (key) document.querySelector(key)?.focus({ preventScroll: true });
 }
 let toastTimer;
-function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2600); }
+function toast(m) { const t = $('#toast'); t.textContent = m; if (t.showPopover) { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2600); }
 
 // ---------- sheets ----------
 const dlg = $('#sheet'); let onSave;
@@ -240,7 +242,7 @@ function checkin(id) {
     : id === 'morning' ? `<div class="pair">${field('Fell asleep', 'bed', v.bed ?? S.settings.bedtime, 'type="time" required')}${field('Woke up', 'wake', v.wake ?? '07:00', 'type="time" required')}</div>` + chips('Energy, low to high', 'energy', five, v.energy) + chips('Mood, low to high', 'mood', five, v.mood)
     : id === 'afternoon' ? chips('Energy, low to high', 'energy', five, v.energy) + area('Snacks', 'text', v.text, 'Anything between meals') + area('What needs your attention next?', 'note', v.note)
     : chips('Rate the day, low to high', 'rating', five, v.rating) + hm('Time worked', 'work', Number(cur.work) || 0) + hm('Time studied', 'study', Number(cur.study) || 0)
-      + field('Training', 'training', v.training, 'maxlength="200" placeholder="Leave empty for a rest day"') + chips('Training effort, easy to hard', 'effort', five, v.effort, false)
+      + field('Training', 'training', v.training || cur.training, 'maxlength="200" placeholder="Leave empty for a rest day"') + chips('Training effort, easy to hard', 'effort', five, v.effort, false)
       + area('One win', 'win', v.win) + area('One thing to do better', 'fix', v.fix)
       + `<hr class="rule">` + cash('Spending you forgot to log', 'amt', '', false) + field('What was it for?', 'note', '', 'maxlength="100"')
       + `<fieldset><legend>Top tasks for ${d === today() ? 'tomorrow' : fmtDate(L.addDays(d, 1), { weekday: 'long' })}</legend>${[1, 2, 3].map(n => `<input class="field" name="t${n}" aria-label="Task ${n}" placeholder="Task ${n}" maxlength="200" autocomplete="off">`).join('')}</fieldset>`;
@@ -252,11 +254,63 @@ function checkin(id) {
       e.work = readHm(f, 'work'); e.study = readHm(f, 'study');
       if (Number(f.amt) > 0) S.tx.push({ id: uid(), date: d, type: 'out', amt: L.round(Number(f.amt)), cat: 'Other', note: f.note });
       for (const n of [1, 2, 3]) if (f['t' + n]) S.tasks.push({ id: uid(), text: f['t' + n], date: L.addDays(d, 1), time: '', repeat: 'none', top: true, done: [] });
+      e.training = f.training;
       e.night = { rating: f.rating, training: f.training, effort: f.effort ?? '', win: f.win, fix: f.fix };
     } else e[id] = f;
     save();
     if (id !== 'night' || !S.timer) toast(L.doneCount(e) === 6 ? 'All six done. You reached the top.' : `${c.name} logged`);
   }, { del: day(d)[id] && 'Clear' });
+}
+const GUIDE = () => `I track my day in an app called Summit. Turn what I tell you into lines it can read. Reply with only a code block, one entry per line, using these formats:
+spent 35 Food lunch   (category is one of: ${CATS.join(', ')})
+income 1200 tutoring
+work 2h30m
+study 45m
+sleep 23:30-07:15 energy 4 mood 3   (energy and mood are 1 to 5, leave out if I didn't say)
+breakfast balanced: eggs and toast   (or lunch, dinner; light, balanced, heavy or skipped)
+water 2
+training: legs, 45 minutes
+task 2026-12-31 14:00 Call the bank !   (time is optional, ! means top priority)
+For another day, put the date first, like: ${L.addDays(today(), -1)} spent 20 Transport bus
+Today is ${today()}. Amounts are in ${S.settings.currency}. Don't guess anything I didn't say; ask me instead.
+
+Here is what I did:
+`;
+function describe(e) {
+  if (e.kind === 'spent') return [`${money(e.amt)} spent`, [e.cat, e.note].filter(Boolean).join(': ')];
+  if (e.kind === 'income') return [`${money(e.amt)} income`, e.note];
+  if (e.kind === 'work' || e.kind === 'study') return [`${dur(e.mins)} ${e.kind === 'work' ? 'worked' : 'studied'}`, 'Added to the day\'s total'];
+  if (e.kind === 'sleep') return [`${dur(L.sleepMins(e.bed, e.wake))} sleep`, `${fmtTime(e.bed)} to ${fmtTime(e.wake)}${day(e.date).morning ? ', replaces what you logged' : ''}`];
+  if (e.kind === 'meal') return [L.CHECKINS.find(c => c.id === e.meal).name, [e.size, e.text].filter(Boolean).join(': ') + (day(e.date)[e.meal] ? ' (replaces what you logged)' : '')];
+  if (e.kind === 'water') return [`${e.n} ${e.n === 1 ? 'glass' : 'glasses'} of water`, ''];
+  if (e.kind === 'training') return ['Training', e.text];
+  return [`Task: ${e.text}`, [e.top && 'Top priority', e.time && fmtTime(e.time)].filter(Boolean).join(', ')];
+}
+function apply(e) {
+  if (e.kind === 'task') return S.tasks.push({ id: uid(), text: e.text, date: e.date, time: e.time, repeat: 'none', top: e.top, done: [] });
+  if (e.kind === 'spent' || e.kind === 'income') return S.tx.push({ id: uid(), date: e.date, type: e.kind === 'spent' ? 'out' : 'in', amt: e.amt, cat: e.cat ?? '', note: e.note });
+  const d = edit(e.date);
+  if (e.kind === 'work' || e.kind === 'study') d[e.kind] = Math.min(1440, (Number(d[e.kind]) || 0) + e.mins);
+  if (e.kind === 'sleep') d.morning = { bed: e.bed, wake: e.wake, energy: e.energy || d.morning?.energy || '', mood: e.mood || d.morning?.mood || '' };
+  if (e.kind === 'meal') d[e.meal] = { size: e.size, text: e.text };
+  if (e.kind === 'water') d.water = (Number(d.water) || 0) + e.n;
+  if (e.kind === 'training') { d.training = e.text; if (d.night) d.night.training = e.text; }
+}
+function quick(text = '') {
+  sheet('Quick add', `<label class="f"><span>Type, dictate or paste what you did</span><textarea class="field" name="text" rows="6" maxlength="8000" required placeholder="Spent 35 on lunch, studied 2h, slept 12 to 7">${esc(text)}</textarea></label>
+    <p class="sub">Also works: worked 90 min · income 1200 · water 3 · dinner heavy: pasta · trained legs · task tomorrow 14:00 call the bank · yesterday spent 20 on bus</p>
+    <hr class="rule"><button type="button" class="btn" data-act="guide">Copy instructions for Claude</button>
+    <p class="sub">Paste them into a Claude chat, say what you did in your own words, then paste the reply here.</p>`, f => {
+    const { entries, unknown } = L.readQuick(f.text, today());
+    if (!entries.length) { toast("Couldn't read that. Try: spent 35 on lunch"); return false; }
+    const bad = unknown.length ? `<div><p class="due">Not understood, so not added:</p><ul class="list">${unknown.map(u => `<li style="padding:8px 0">${esc(clip(u))}</li>`).join('')}</ul></div>` : '';
+    sheet('Check before adding', `<ul class="list">${entries.map(e => { const [a, b] = describe(e); return `<li class="row"><span class="grow"><b>${esc(a)}</b>${b ? `<span class="sub">${esc(clip(b, 120))}</span>` : ''}</span>${e.date !== today() ? pill(fmtDate(e.date, { month: 'short', day: 'numeric' })) : ''}</li>`; }).join('')}</ul>${bad}`, (_, act) => {
+      if (act === 'back') { quick(f.text); return false; }
+      entries.forEach(apply); save(); toast(`${entries.length} added`);
+    }, { ok: `Add ${entries.length === 1 ? 'entry' : `all ${entries.length}`}`, del: 'Back' });
+    dlg.querySelector('[value=delete]').value = 'back';
+    return false;
+  }, { ok: 'Review' });
 }
 function task(id) {
   const t = S.tasks.find(x => x.id === id);
@@ -317,7 +371,7 @@ function settings() {
     <label class="f"><span>Currency</span><select class="field" name="currency">${CURRENCIES.map(c => `<option ${c === s.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label><hr class="rule">
     <div class="pair"><button type="button" class="btn" data-act="backup">Back up</button><button type="button" class="btn" data-act="restore">Restore</button></div>
     <p class="sub">${S.backup ? `Last backup ${new Date(S.backup).toLocaleDateString()}.` : 'No backup yet.'} Deleting the app deletes its data, so keep a copy in Files.</p>`, (f, act) => {
-    s.currency = f.currency; s.bedtime = f.bedtime; for (const c of L.CHECKINS) s.times[c.id] = f[c.id];
+    s.currency = f.currency; s.picked = true; s.bedtime = f.bedtime; for (const c of L.CHECKINS) s.times[c.id] = f[c.id];
     save();
     if (act === 'calendar') calendar([...L.CHECKINS.map(c => ({ id: c.id, title: c.meal ? `${c.name}: eat, then log it` : `${c.name} check-in`, date: today(), time: s.times[c.id], repeat: 'daily' })),
       { id: 'bedtime', title: 'Time to sleep', date: today(), time: s.bedtime, repeat: 'daily' }], 'summit-reminders.ics');
@@ -355,6 +409,8 @@ const ACT = {
   tab: b => { tab = b.dataset.id; if (tab === 'today') view = today(); render(); scrollTo(0, 0); },
   day: b => { const n = L.addDays(view, +b.dataset.n); if (n <= today()) view = n; render(); },
   month: b => { month = L.shiftMonth(month, +b.dataset.n); render(); },
+  quick: () => quick(),
+  guide: () => navigator.clipboard.writeText(GUIDE()).then(() => toast('Copied. Paste it into Claude.'), () => toast("Couldn't copy. Try again.")),
   close: () => dlg.close(), settings, backup, restore,
   checkin: b => checkin(b.dataset.id), task: b => task(b.dataset.id), tx: b => tx(b.dataset.id), bill: b => bill(b.dataset.id), goal: b => goal(b.dataset.id), time: b => time(b.dataset.id),
   tick: b => { const t = S.tasks.find(x => x.id === b.dataset.id), d = b.dataset.date; t.done = L.isDone(t, d) ? t.done.filter(x => x !== d) : [...t.done, d]; save(); },
