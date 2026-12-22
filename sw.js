@@ -11,5 +11,5 @@ self.addEventListener('fetch', e => {
   e.respondWith(req.then(r => {
     if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(plain(e.request.url), copy))); }
     return r;
-  }).catch(() => caches.match(plain(e.request.url)).then(r => r ?? Response.error())));
+  }).catch(() => caches.open(CACHE).then(c => c.match(plain(e.request.url))).then(r => r ?? Response.error())));
 });
