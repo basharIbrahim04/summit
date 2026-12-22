@@ -1,5 +1,5 @@
-import * as L from './logic.js';
-import { paint } from './scene.js';
+import * as L from './logic.js?v=3';
+import { paint } from './scene.js?v=3';
 
 const KEY = 'summit';
 const $ = s => document.querySelector(s);

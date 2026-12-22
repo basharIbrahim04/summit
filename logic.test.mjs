@@ -61,3 +61,9 @@ eq(q('I spent 35 on lunch, studied 2h and slept 12 to 7. Trained legs').entries.
 eq(q('```\n2026-12-20\n- spent 10 bus\n- work 1h\nyesterday: study 30m\n```').entries.map(e => e.date), ['2026-12-20', '2026-12-20', '2026-12-21']);
 for (const bad of ['studied 2', 'spent some money', 'lunch', 'lunch 35', 'spent 0 food', 'tomorrow spent 5 on bus', '2026-13-40 spent 5', 'slept 25 to 7', 'hello there', 'task yesterday']) { const r = q(bad); if (bad !== 'task yesterday') assert(!r.entries.length && r.unknown.length === 1, bad + JSON.stringify(r)); }
 console.log('all quick add checks pass');
+
+// Every versioned file must carry the same number, or phones could mix releases.
+const { readFileSync } = await import('node:fs');
+const vs = ['index.html', 'app.js'].flatMap(f => [...readFileSync(new URL(f, import.meta.url), 'utf8').matchAll(/\.(?:js|css)\?v=(\d+)/g)].map(m => m[1]));
+assert(vs.length === 4 && new Set(vs).size === 1, 'versions differ: ' + vs);
+console.log('release versions match');
